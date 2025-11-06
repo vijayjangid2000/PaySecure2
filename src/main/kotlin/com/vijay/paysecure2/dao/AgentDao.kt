@@ -52,6 +52,22 @@ class AgentDao(
             .fetch(AGENT.ID)
             .filterNotNull()
     }
+
+    fun findAvailableAgentWithLock(): Long? {
+        return dsl
+            .select(AGENT.ID)
+            .from(AGENT)
+            .where(AGENT.IS_DELETED.eq(false))
+            .and(AGENT.ENABLED.eq(true))
+            .and(AGENT.ON_SHIFT.eq(true))
+            .and(AGENT.ASSIGNABLE.eq(true))
+            .and(AGENT.ACTIVE_TICKET_COUNT.lt(AGENT.MAX_ACTIVE_TICKETS))
+            .orderBy(AGENT.ACTIVE_TICKET_COUNT.asc(), AGENT.ID.asc())
+            .limit(1)
+            .forUpdate()
+            .skipLocked()
+            .fetchOne(AGENT.ID)
+    }
 }
 
 

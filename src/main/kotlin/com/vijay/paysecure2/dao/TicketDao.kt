@@ -134,6 +134,8 @@ class TicketDao(
                 TICKETS.CREATED_AT.asc()
             )
             .limit(1)
+            .forUpdate()
+            .skipLocked()
             .fetchOne()
     }
 }

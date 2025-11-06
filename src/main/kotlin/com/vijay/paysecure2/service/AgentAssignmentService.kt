@@ -6,13 +6,15 @@ import com.vijay.paysecure2.dao.AgentGroupDao
 import com.vijay.paysecure2.dao.TicketDao
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
 @Service
 class AgentAssignmentService(
     private val agentDao: AgentDao,
     private val ticketDao: TicketDao,
     private val agentGroupDao: AgentGroupDao,
-    private val ticketAuditService: TicketAuditService
+    private val ticketAuditService: TicketAuditService,
+    private val transactionTemplate: TransactionTemplate
 ) {
     fun findAssignableAgentId(): Long? = agentDao.findAssignableAgentId()
 
@@ -74,38 +76,56 @@ class AgentAssignmentService(
     /**
      * Try to assign the best available ticket to a given agent.
      * Returns true if assignment was successful, false otherwise.
+     * Note: This method should be called from within a transaction (from tryAssignOneAgent).
      */
-    fun tryAssignAgent(agentId: Long): Boolean {
+    private fun tryAssignAgent(agentId: Long): Boolean {
         val ticket = findBestTicketForAgent(agentId) ?: return false
         return assignTicketToAgent(ticket.id!!.toLong(), agentId)
     }
 
     /**
      * Main assignment function that processes available agents and assigns them tickets.
-     * Agent-driven approach: for each available agent, find and assign the highest priority ticket.
+     * Agent-driven approach: locks one agent at a time, finds best ticket, and assigns it.
+     * Uses row-level locking to ensure concurrent schedulers don't conflict.
      * 
      * @param maxIterations Maximum number of assignment attempts to prevent infinite loops
      * @return Number of tickets successfully assigned
      */
-    @Transactional
     fun tryAssign(maxIterations: Int = 100): Int {
-        val availableAgents = findAvailableAgents()
         var assignmentsCount = 0
         var iterations = 0
 
-        for (agentId in availableAgents) {
-            if (iterations >= maxIterations) {
-                break
-            }
-
-            val assigned = tryAssignAgent(agentId)
+        while (iterations < maxIterations) {
+            // Use TransactionTemplate to ensure each assignment runs in its own transaction
+            // This avoids self-invocation issues with @Transactional
+            val assigned = transactionTemplate.execute { 
+                tryAssignOneAgent() 
+            } ?: false
+            
             if (assigned) {
                 assignmentsCount++
+            } else {
+                // No agent available, break
+                break
             }
             iterations++
         }
 
         return assignmentsCount
+    }
+
+    /**
+     * Try to assign a ticket to one available agent.
+     * Locks agent and ticket within the same transaction.
+     * Returns true if assignment was successful, false if no agent available.
+     * Note: This method should be called through TransactionTemplate to ensure proper transaction handling.
+     */
+    private fun tryAssignOneAgent(): Boolean {
+        // Lock one available agent (within transaction)
+        val agentId = agentDao.findAvailableAgentWithLock() ?: return false
+        
+        // Find and lock ticket, then assign (all within same transaction)
+        return tryAssignAgent(agentId)
     }
 }
 
