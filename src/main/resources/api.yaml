@@ -1,0 +1,2913 @@
+openapi: 3.0.3
+info:
+  title: Money Tracker API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: [ ]
+paths:
+  /api/v1/health:
+    get:
+      tags: [ System ]
+      summary: Health check
+      description: Returns service health and version info.
+      operationId: getHealth
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/system-config:
+    get:
+      tags: [ SystemConfig ]
+      summary: Get system configuration for clients
+      operationId: getSystemConfig
+      description: Returns client-facing configuration like minimum app versions and maintenance window details.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [ Auth ]
+      operationId: logout
+      summary: Logout
+      description: Blacklists current access token until expiry.
+      security: [ ]   # let clients call even if token expired
+      parameters:
+        - in: header
+          name: Authorization
+          schema: { type: string }
+          description: Bearer access token to invalidate
+      responses:
+        '204': { description: Logged out }
+
+  /api/v1/auth/check-registration:
+    get:
+      tags: [ Auth ]
+      operationId: checkRegistration
+      summary: Check if a user is registered by email
+      description: Returns whether a user is registered for the given email. If registered, includes user details. Always returns 200 (no 404 when not registered).
+      security: [ ]   # public
+      parameters:
+        - in: query
+          name: emailId
+          required: true
+          schema: { type: string, format: email }
+          description: Email ID to look up
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationCheckResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/firebase-login:
+    post:
+      tags: [ Auth ]
+      operationId: firebaseLogin
+      summary: Login with Firebase ID token
+      description: Verifies a Firebase ID token and returns an application JWT. If user doesn't exist, registers them automatically.
+      security: [ ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirebaseLoginRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastSignInResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: Invalid Firebase token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/icon-catalog:
+    get:
+      tags: [ IconCatalog ]
+      summary: List/search icon catalog
+      operationId: listIconCatalog
+      parameters:
+        - in: query
+          name: query
+          schema: { type: string }
+          description: Search over display name and keywords
+        - in: query
+          name: group
+          schema: { type: string }
+          description: Filter by group name
+        - in: query
+          name: size
+          schema: { type: integer, format: int32, default: 100 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/IconCatalogItem' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions:
+    get:
+      tags: [ Transactions ]
+      summary: Get transactions with filters and pagination
+      operationId: getTransactions
+      description: Retrieves transactions for the authenticated user with optional filters and pagination.
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1, minimum: 1 }
+          description: Page number (1-based)
+        - in: query
+          name: size
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+          description: Page size
+        - in: query
+          name: transactionType
+          schema: { type: array, items: { $ref: '#/components/schemas/TransactionType' } }
+          description: Filter by transaction types
+        # userId parameter removed for security - users can only access their own transactions
+        - in: query
+          name: amountFrom
+          schema: { type: number, format: double }
+          description: Minimum transaction amount
+        - in: query
+          name: amountTo
+          schema: { type: number, format: double }
+          description: Maximum transaction amount
+        - in: query
+          name: sourceId
+          schema: { type: array, items: { type: integer, format: int64 } }
+          description: Filter by source IDs
+        - in: query
+          name: transactionCategoryId
+          schema: { type: array, items: { type: integer, format: int64 } }
+          description: Filter by category IDs
+        - in: query
+          name: transactionTimeFrom
+          schema: { type: string, format: date-time }
+          description: Start date for transaction time filter
+        - in: query
+          name: transactionTimeTo
+          schema: { type: string, format: date-time }
+          description: End date for transaction time filter
+        - in: query
+          name: note
+          schema: { type: string }
+          description: Text search in transaction notes
+        - in: query
+          name: isReviewedByUser
+          schema: { type: boolean }
+          description: Filter by review status (server-managed). True = created by user or later reviewed; False = created by AI and not yet updated by user.
+        - in: query
+          name: id
+          schema: { type: array, items: { type: integer, format: int64 } }
+          description: Filter by transaction IDs
+        - in: query
+          name: sortBy
+          schema: 
+            $ref: '#/components/schemas/TransactionSortBy'
+            default: TRANSACTION_TIME_DESC
+          description: Sort order for transactions
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    post:
+      tags: [ Transactions ]
+      summary: Add a transaction
+      operationId: createTransaction
+      description: Creates a transaction for the authenticated user (userId inferred from JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: URL of the created transaction
+              schema: { type: string, format: uri }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions/{id}:
+    patch:
+      tags: [ Transactions ]
+      summary: Edit a transaction (partial)
+      operationId: updateTransaction
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionUpdateRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    delete:
+      tags: [ Transactions ]
+      summary: Delete a transaction
+      operationId: deleteTransaction
+      description: Soft-deletes the transaction (`is_deleted = true`).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: Deleted }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions/{id}/mark-reviewed:
+    post:
+      tags: [ Transactions ]
+      summary: Mark a transaction as reviewed
+      operationId: markTransactionReviewed
+      description: Marks the transaction as reviewed by the user. Does not modify any other fields.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions/{id}/copy-to-today:
+    post:
+      tags: [ Transactions ]
+      summary: Copy a transaction to today
+      operationId: copyTransactionToToday
+      description: Creates a new transaction by copying the specified transaction but with today's date/time in UTC. Also copies tags.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions/dummy-data:
+    delete:
+      tags: [ Transactions ]
+      summary: Delete all dummy transactions for current user
+      operationId: deleteDummyTransactions
+      description: Deletes all transactions created as dummy data (created_by = DUMMY_DATA) and their tag mappings
+      responses:
+        '200':
+          description: Dummy transactions deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deletedCount:
+                    type: integer
+                    description: Number of transactions deleted
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/transaction-categories:
+    get:
+      tags: [ TransactionCategories ]
+      summary: Get transaction categories with pagination
+      operationId: getTransactionCategories
+      description: Retrieves transaction categories for the authenticated user with pagination.
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1, minimum: 1 }
+          description: Page number (1-based)
+        - in: query
+          name: size
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+          description: Page size
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+                             schema: { $ref: '#/components/schemas/TransactionCategoryListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    post:
+      tags: [ TransactionCategories ]
+      summary: Add a transaction category
+      operationId: createTransactionCategory
+      description: Creates a transaction category for the authenticated user (userId inferred from JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionCategoryCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: URL of the created category
+              schema: { type: string, format: uri }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionCategoryResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-categories/{id}:
+    patch:
+      tags: [ TransactionCategories ]
+      summary: Edit a transaction category (partial)
+      operationId: updateTransactionCategory
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionCategoryUpdateRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionCategoryResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    delete:
+      tags: [ TransactionCategories ]
+      summary: Delete a transaction category
+      operationId: deleteTransactionCategory
+      description: Soft-deletes the transaction category (`is_deleted = true`).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: Deleted }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-categories/{id}/eligible-parents:
+    get:
+      tags: [ TransactionCategories ]
+      summary: Get eligible parent categories for a category
+      operationId: getEligibleParentCategories
+      description: Returns a list of categories that can be set as parent for the given category (excludes the category itself and all its descendants to prevent cycles).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+          description: Category ID to find eligible parents for
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionCategoryListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-tags:
+    get:
+      tags: [ TransactionTags ]
+      summary: Get transaction tags with pagination
+      operationId: getTransactionTags
+      description: Retrieves transaction tags for the authenticated user with pagination.
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1, minimum: 1 }
+          description: Page number (1-based)
+        - in: query
+          name: size
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+          description: Page size
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionTagListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    post:
+      tags: [ TransactionTags ]
+      summary: Add a transaction tag
+      operationId: createTransactionTag
+      description: Creates a transaction tag for the authenticated user (userId inferred from JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionTagCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: URL of the created tag
+              schema: { type: string, format: uri }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionTagResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-tags/{id}:
+    patch:
+      tags: [ TransactionTags ]
+      summary: Edit a transaction tag (partial)
+      operationId: updateTransactionTag
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionTagUpdateRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionTagResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    delete:
+      tags: [ TransactionTags ]
+      summary: Delete a transaction tag
+      operationId: deleteTransactionTag
+      description: Soft-deletes the transaction tag (`is_deleted = true`).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: Deleted }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transactions/{transactionId}/tags:
+    get:
+      tags: [ TransactionTags ]
+      summary: Get tags for a specific transaction
+      operationId: getTransactionTagsByTransactionId
+      description: Retrieves all tags associated with a specific transaction.
+      parameters:
+        - in: path
+          name: transactionId
+          required: true
+          schema: { type: integer, format: int64 }
+          description: Transaction ID
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionTagListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    post:
+      tags: [ TransactionTags ]
+      summary: Add tags to a transaction
+      operationId: addTagsToTransaction
+      description: Associates existing tags with a specific transaction.
+      parameters:
+        - in: path
+          name: transactionId
+          required: true
+          schema: { type: integer, format: int64 }
+          description: Transaction ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddTagsToTransactionRequest' }
+      responses:
+        '201':
+          description: Tags added to transaction
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionTagMappingListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    delete:
+      tags: [ TransactionTags ]
+      summary: Remove tags from a transaction
+      operationId: removeTagsFromTransaction
+      description: Removes tag associations from a specific transaction.
+      parameters:
+        - in: path
+          name: transactionId
+          required: true
+          schema: { type: integer, format: int64 }
+          description: Transaction ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RemoveTagsFromTransactionRequest' }
+      responses:
+        '204': { description: Tags removed from transaction }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-sources:
+    get:
+      tags: [ TransactionSources ]
+      summary: Get transaction sources with pagination
+      operationId: getTransactionSources
+      description: Retrieves transaction sources for the authenticated user with pagination.
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1, minimum: 1 }
+          description: Page number (1-based)
+        - in: query
+          name: size
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+          description: Page size
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionSourceListResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    post:
+      tags: [ TransactionSources ]
+      summary: Add a transaction source
+      operationId: createTransactionSource
+      description: Creates a transaction source for the authenticated user (userId inferred from JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionSourceCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: URL of the created source
+              schema: { type: string, format: uri }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionSourceResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-sources/clear-encrypted-note:
+    post:
+      tags: [ TransactionSources ]
+      summary: Clear ENCRYPTED_NOTE for all sources of current user
+      operationId: clearTransactionSourceEncryptedNote
+      description: Sets `encrypted_note = null` for all non-deleted sources belonging to the authenticated user.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClearEncryptedNoteResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/transaction-sources/{id}:
+    patch:
+      tags: [ TransactionSources ]
+      summary: Edit a transaction source (partial)
+      operationId: updateTransactionSource
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionSourceUpdateRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionSourceResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+    delete:
+      tags: [ TransactionSources ]
+      summary: Delete a transaction source
+      operationId: deleteTransactionSource
+      description: Soft-deletes the transaction source (`is_deleted = true`).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: Deleted }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  
+
+  /api/v1/user-data:
+    delete:
+      tags: [ UserData ]
+      summary: Hard delete all data for a user
+      operationId: purgeUserData
+      description: Deletes all records for the authenticated user from all tables. This is a hard delete (no soft-deletes). Operation is atomic.
+      responses:
+        '204': { description: Purged }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/user-details:
+    get:
+      tags: [ UserData ]
+      summary: Get current user's details
+      operationId: getUserDetails
+      description: Returns the authenticated user's profile and subscription info.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailsResponse'
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    patch:
+      tags: [ UserData ]
+      summary: Partially update current user's details
+      operationId: updateUserDetails
+      description: Updates the authenticated user's details. Only provided fields are modified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserDetailsUpdateRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailsResponse'
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+
+  /api/v1/reports/current-month-summary:
+    get:
+      tags: [ Reports ]
+      summary: Get current month summary
+      operationId: getCurrentMonthSummary
+      description: |
+        Returns comprehensive financial metrics for a specific month.
+        If no datetime parameters are provided, uses current month in UTC.
+        If datetime parameters are provided, uses those to determine month boundaries.
+        All calculations are done using UTC to ensure consistency across all users.
+      parameters:
+        - in: query
+          name: fromDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: |
+            Start datetime to determine month boundaries. 
+            Example: "2024-03-15T10:30:00+05:30" (IST) or "2024-03-15T05:00:00Z" (UTC)
+        - in: query
+          name: toDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: |
+            End datetime to determine month boundaries. 
+            Example: "2024-03-15T10:30:00+05:30" (IST) or "2024-03-15T05:00:00Z" (UTC)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportsMonthlyResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/reports/categories:
+    get:
+      tags: [ Reports ]
+      summary: Get detailed categories breakdown
+      operationId: getReportsCategories
+      description: Returns hierarchical categories breakdown for a given period, grouped by category type with aggregated totals.
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema: { type: string, format: date-time }
+        - in: query
+          name: toDate
+          required: true
+          schema: { type: string, format: date-time }
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReportsCategoryTypeGroup' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+
+  /api/v1/reports/source-breakdown:
+    get:
+      tags: [ Reports ]
+      summary: Get source breakdown by source type
+      operationId: getSourceBreakdown
+      description: Returns a nested breakdown of sources by source type with credit, debit, and net amounts for the given period.
+      parameters:
+        - in: query
+          name: fromDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: Start date and time for the report period
+        - in: query
+          name: toDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: End date and time for the report period
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceBreakdownResponse'
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/reports/tags:
+    get:
+      tags: [ Reports ]
+      summary: Get detailed tags breakdown
+      operationId: getReportsTags
+      description: Returns, for each tag, a breakdown by category type with amount and transaction count for the given period.
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema: { type: string, format: date-time }
+        - in: query
+          name: toDate
+          required: true
+          schema: { type: string, format: date-time }
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReportsTagCategoryBreakdown' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/reports/financial-year:
+    get:
+      tags: [ Reports ]
+      summary: Get financial year report
+      operationId: getFinancialYearReport
+      description: |
+        Returns comprehensive financial metrics for a specific financial year.
+        The financial year boundaries are determined based on the provided datetime parameters and their timezone.
+        All calculations are done using UTC to ensure consistency across all users.
+      parameters:
+        - in: query
+          name: fromDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: |
+            Start datetime to determine financial year boundaries. 
+            Example: "2024-03-15T10:30:00+05:30" (IST) or "2024-03-15T05:00:00Z" (UTC)
+            The financial year will be calculated based on this datetime's timezone.
+        - in: query
+          name: toDateTime
+          required: true
+          schema: { type: string, format: date-time }
+          description: |
+            End datetime to determine financial year boundaries. 
+            Example: "2024-03-15T10:30:00+05:30" (IST) or "2024-03-15T05:00:00Z" (UTC)
+            The financial year will be calculated based on this datetime's timezone.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportsFinancialYearResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/quotes:
+    get:
+      tags: [ Quotes ]
+      summary: Get a random quote for the authenticated user
+      operationId: getQuote
+      description: Returns a random quote that the user hasn't seen yet. If all quotes have been seen, resets the user's quote history.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteResponse' }
+        '404':
+          description: No quotes available
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/ai/transactions-intake:
+    post:
+      tags: [ AiIntake ]
+      summary: AI intake (single step). Extracts fields and returns totals; may create transaction.
+      operationId: aiTransactionsIntake
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AiTransactionsIntakeRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiTransactionsIntakeResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/ai/rephrase:
+    post:
+      tags: [ AiIntake ]
+      summary: Rephrase user text
+      operationId: aiRephrase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRephraseRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiRephraseResponse' }
+        '400': { description: Bad request, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/ai/languages:
+    get:
+      tags: [ AiIntake ]
+      summary: Get supported AI transcription languages
+      operationId: getAiLanguageList
+      description: Returns a list of languages supported for AI audio transcription in ISO-639-1 codes.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiLanguageListResponse' }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+
+  /api/v1/currency-list:
+    get:
+      tags: [ Currency ]
+      summary: Get currency codes list
+      operationId: getCurrencyList
+      description: Returns a list of all supported currency codes with country, currency name, code, number, and symbol.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrencyListResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Server error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/tokens/history:
+    get:
+      tags: [ Tokens ]
+      summary: Get user token history
+      operationId: getTokenHistory
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1, minimum: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenHistoryListResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/tokens/summary:
+    get:
+      tags: [ Tokens ]
+      summary: Get user token summary
+      operationId: getTokenSummary
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenSummaryResponse' }
+        '401': { description: Unauthorized, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /api/v1/admin/rate-limit/status/{userId}:
+    get:
+      tags: [ Admin, RateLimit ]
+      summary: Get rate limit status for a specific user
+      description: Returns detailed rate limit information for a specific user including current usage, limits, and reset times.
+      operationId: getRateLimitStatus
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: The ID of the user to get rate limit status for
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Rate limit status retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitStatusResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/rate-limit/status/all:
+    get:
+      tags: [ Admin, RateLimit ]
+      summary: Get rate limit status for all active users
+      description: Returns rate limit information for all users currently being tracked by the rate limiting system.
+      operationId: getAllRateLimitStatus
+      responses:
+        '200':
+          description: Rate limit status for all users retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllRateLimitStatusResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/rate-limit/clear/{userId}:
+    delete:
+      tags: [ Admin, RateLimit ]
+      summary: Clear rate limit data for a specific user
+      description: Removes all rate limit tracking data for a specific user. Useful for testing or resolving rate limit issues.
+      operationId: clearRateLimitData
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: The ID of the user to clear rate limit data for
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Rate limit data cleared successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitClearResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/rate-limit/report/status:
+    post:
+      tags: [ Admin, RateLimit ]
+      summary: Trigger manual rate limit status report
+      description: Manually triggers a rate limit status report to be written to the application logs.
+      operationId: triggerStatusReport
+      responses:
+        '200':
+          description: Status report generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/rate-limit/report/detailed:
+    post:
+      tags: [ Admin, RateLimit ]
+      summary: Trigger manual detailed rate limit statistics report
+      description: Manually triggers a detailed rate limit statistics report to be written to the application logs.
+      operationId: triggerDetailedReport
+      responses:
+        '200':
+          description: Detailed statistics report generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/subscription/validate:
+    post:
+      tags: [ Subscription ]
+      operationId: validateSubscription
+      summary: Validate subscription purchase or reset to FREE
+      description: Validates a subscription purchase token and returns validation result, or resets user to FREE if no token provided
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionValidateRequest'
+      responses:
+        '200':
+          description: Subscription validation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionValidationResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/import/sample-excel:
+    get:
+      tags: [ Import ]
+      summary: Download sample Excel for import
+      description: Downloads a sample Excel file with pre-filled lookup data and empty transaction sheet for bulk import
+      operationId: downloadSampleExcel
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Excel file
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - Premium subscription required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/import/upload:
+    post:
+      tags: [ Import ]
+      summary: Upload and import transactions from Excel
+      description: Validates and imports transactions from uploaded Excel file
+      operationId: uploadAndImport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Excel file (.xlsx) with transaction data
+      responses:
+        '200':
+          description: Import successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResponse'
+        '400':
+          description: Validation errors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportValidationErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - Premium subscription required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthResponse:
+      type: object
+      required: [ status, version, uptimeSeconds, timestamp ]
+      properties:
+        status:
+          type: string
+          description: Aggregated health status
+          enum: [ UP, DOWN ]
+        version:
+          type: string
+          description: App version
+        uptimeSeconds:
+          type: integer
+          format: int64
+          description: Uptime in seconds
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO timestamp when status was computed
+    FirebaseLoginRequest:
+      type: object
+      required: [ idToken ]
+      properties:
+        idToken:
+          type: string
+          description: Firebase ID token obtained from client Firebase SDK sign-in
+          example: eyJhbGciOiJSUzI1NiIsImtpZCI6Ij...
+    TokenResponse:
+      type: object
+      required: [ token, tokenType, expiresIn ]
+      properties:
+        token:
+          type: string
+          description: JWT access token
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: Expiry in seconds
+          example: 3600
+    FastSignInResponse:
+      type: object
+      required: [ tokenDetails, registeredInThisApiCall, user ]
+      properties:
+        tokenDetails:
+          $ref: '#/components/schemas/TokenResponse'
+        registeredInThisApiCall:
+          type: boolean
+          description: Whether the user account was created as part of this call
+          example: false
+        user:
+          $ref: '#/components/schemas/UserDetailsResponse'
+    CustomErrorCode:
+      type: string
+      description: Machine-readable error code
+      enum:
+        - AUTH_INVALID_CREDENTIALS
+        - BAD_REQUEST
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - SERVER_ERROR
+        - UNEXPECTED_ERROR
+        - VALIDATION_ERROR
+        - AUDIO_FILE_NOT_FOUND
+        - TEXT_CANNOT_RECOGNIZE_AS_TRANSACTION
+        - AMOUNT_NOT_FOUND_IN_TEXT
+        - INSUFFICIENT_TOKENS
+        - REQUEST_TIMEOUT
+        - SERVICE_UNAVAILABLE
+        - RATE_LIMIT_EXCEEDED
+        - INTERNAL_SERVER_ERROR
+
+    ErrorResponse:
+      type: object
+      description: Standard error payload returned by the API
+      properties:
+        exceptionClass:
+          type: string
+          description: Fully qualified exception class name
+        exceptionMessage:
+          type: string
+          description: Raw exception message for debugging
+        androidUiErrorMessage:
+          type: string
+          nullable: true
+          description: Human-friendly message intended for Android UI
+        customErrorCode:
+          $ref: '#/components/schemas/CustomErrorCode'
+          nullable: true
+
+    SystemConfigResponse:
+      type: object
+      required: [ springBootLatestVersion, androidMinimumVersion, isServiceInMaintenance ]
+      properties:
+        springBootLatestVersion:
+          type: string
+          description: Latest Spring Boot version expected/advertised by server
+          example: "3.5.4"
+        androidMinimumVersion:
+          type: string
+          description: Minimum Android app version allowed by backend (SemVer)
+          example: "1.7.0"
+        isServiceInMaintenance:
+          type: boolean
+          description: Whether the service is under maintenance
+          example: false
+        maintenanceStartTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: Maintenance window start time in UTC
+        maintenanceEndTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: Maintenance window end time in UTC
+        maintenanceReason:
+          type: string
+          nullable: true
+          description: Reason for maintenance
+        privacyPolicyUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com/privacy"
+        termsAndConditionsUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com/terms"
+        faqUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com/faq"
+        aiMaxTokensTranscription:
+          type: integer
+          format: int32
+          description: Max tokens for audio transcription
+          example: 1500
+        aiMaxTokensValidation:
+          type: integer
+          format: int32
+          description: Max tokens for validation check
+          example: 200
+        aiMaxTokensTransactionCreate:
+          type: integer
+          format: int32
+          description: Max tokens for transaction creation AI
+          example: 800
+        aiMaxAudioSizeKbSingle:
+          type: integer
+          format: int64
+          description: Max audio file size in KB for single transaction
+          example: 5120
+        aiMaxAudioSizeKbMulti:
+          type: integer
+          format: int64
+          description: Max audio file size in KB for multiple transactions (future)
+          example: 20480
+        aiMaxDurationSecondsSingle:
+          type: integer
+          format: int32
+          description: Max recording seconds for single transaction
+          example: 25
+        aiMaxDurationSecondsMulti:
+          type: integer
+          format: int32
+          description: Max recording seconds for multiple transactions (future)
+          example: 120
+    RegisterRequest:
+      type: object
+      required: [ username ]
+      properties:
+        firebaseUniqueId:
+          type: string
+          maxLength: 100
+          description: Optional Firebase UID if signing up via Firebase first.
+        username:
+          type: string
+          maxLength: 100
+          example: vijay
+        emailId:
+          type: string
+          format: email
+          maxLength: 100
+          example: vijay@example.com
+        phoneNumber:
+          type: string
+          maxLength: 20
+          example: "+91-9876543210"
+        password:
+          type: string
+          format: password
+          description: Raw password; server stores a BCrypt/Argon2 hash. Optional for Firebase users.
+          example: pass123
+        name:
+          type: string
+          maxLength: 100
+          example: Vijay Jangid
+        country:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: "United States"
+          description: "User country name (e.g., United States, United Kingdom, Canada)"
+
+    UserDetailsResponse:
+      type: object
+      description: Mirrors user_details row (no encoded_password).
+      required: [ uniqueId, username, isUserBlocked, isDeleted, createdOn, modifiedOn, subscriptionType, transactionLimit, isTransactionLimitReached, transactionsLeft, leastTransactionDate, highestTransactionDate ]
+      properties:
+        uniqueId:
+          type: integer
+          format: int64
+          example: 101
+        firebaseUniqueId:
+          type: string
+          nullable: true
+          example: "firebase-uid-123"
+        username:
+          type: string
+          example: vijay
+        emailId:
+          type: string
+          format: email
+          nullable: true
+          example: vijay@example.com
+        phoneNumber:
+          type: string
+          nullable: true
+          example: "+91-9876543210"
+        isPhoneVerified:
+          type: boolean
+          example: false
+        isEmailVerified:
+          type: boolean
+          example: false
+        name:
+          type: string
+          nullable: true
+          example: "Vijay Jangid"
+        currencyCode:
+          type: string
+          nullable: true
+          example: "INR"
+          description: "3-letter currency code (e.g., INR, USD, EUR)"
+        currencySymbol:
+          type: string
+          nullable: true
+          example: "₹"
+          description: "Currency symbol character (e.g., ₹, $, €)"
+        country:
+          type: string
+          nullable: true
+          maxLength: 100
+          example: "United States"
+          description: "User country name (e.g., United States, United Kingdom, Canada)"
+        isUserBlocked:
+          type: boolean
+          example: false
+        blockReason:
+          type: string
+          nullable: true
+          example: "Payment issues"
+        blockUntilTime:
+          type: string
+          format: date-time
+          nullable: true
+          example: 2025-08-11T12:34:56Z
+        createdOn:
+          type: string
+          format: date-time
+          example: 2025-08-11T12:34:56Z
+        modifiedOn:
+          type: string
+          format: date-time
+          example: 2025-08-11T12:34:56Z
+        isDeleted:
+          type: boolean
+          example: false
+        subscriptionType:
+          $ref: "#/components/schemas/SubscriptionType"
+        transactionLimit:
+          type: integer
+          format: int64
+          description: Maximum number of transactions allowed for this subscription type
+          example: 100
+        isTransactionLimitReached:
+          type: boolean
+          description: Whether the user has reached their transaction limit for current subscription
+          example: false
+        transactionsLeft:
+          type: integer
+          format: int64
+          description: Number of transactions that can still be added before reaching the limit
+          example: 42
+        estimatedDaysToLimit:
+          type: integer
+          format: int32
+          nullable: true
+          description: Estimated days until the limit is reached based on last 30 days average
+          example: 12
+        leastTransactionDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: The earliest transaction date for this user
+          example: "2023-04-15T10:30:00Z"
+        highestTransactionDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: The latest transaction date for this user
+          example: "2024-12-20T15:45:00Z"
+        aiAudioLanguage:
+          type: string
+          nullable: true
+          description: Preferred language code for AI audio transcription (e.g., en, hi)
+        availableTokens:
+          type: integer
+          format: int64
+          description: Remaining token balance
+          example: 120
+        hasDummyTransactions:
+          type: boolean
+          description: True if user has dummy transactions (transactions with created_by = DUMMY_DATA)
+          example: true
+
+    RegistrationCheckResponse:
+      type: object
+      required: [ registered ]
+      properties:
+        registered:
+          type: boolean
+          description: Whether a user exists for the given email
+          example: true
+        user:
+          $ref: '#/components/schemas/UserDetailsResponse'
+
+    SubscriptionType:
+      type: string
+      enum: [ FREE, PREMIUM ]
+
+    TransactionType:
+      type: string
+      enum: [ DEBIT, CREDIT, SELF_TRANSFER ]
+
+    TransactionSortBy:
+      type: string
+      enum: [ ID_ASC, ID_DESC, TRANSACTION_TIME_ASC, TRANSACTION_TIME_DESC ]
+      description: Sort order for transaction list
+
+    CategoryType:
+      type: string
+      enum: [ EXPENSE, INCOME ]
+      description: Type of transaction category
+
+    CreatedUpdatedBy:
+      type: string
+      description: Actor that created/updated the transaction row
+      enum: [ AUDIO_AI, SAME_USER, ETC, DUMMY_DATA, IMPORTED ]
+
+    AppliedSource:
+      type: string
+      enum: [ USER, AI ]
+      description: Source of tag application (User or AI)
+
+    TagStatus:
+      type: string
+      enum: [ FINAL, PENDING, REJECTED ]
+      description: Status of tag mapping
+
+    Frequency:
+      type: string
+      enum: [ WEEKLY, MONTHLY, QUARTERLY, YEARLY ]
+      description: How often a recurring transaction repeats
+
+    SubscriptionProduct:
+      type: string
+      enum: [ MONTHLY_PREMIUM, YEARLY_PREMIUM ]
+      description: Available subscription products
+
+    TransactionCreateRequest:
+      type: object
+      required: [ transactionAmount, transactionTime, transactionType ]
+      properties:
+        title:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: "Transaction title (e.g., 'Grocery shopping')"
+        transactionAmount:
+          type: number
+          format: double
+          example: 499.99
+          minimum: 0.01
+          description: "Amount in the current currency"
+        transactionTime:
+          type: string
+          format: date-time
+          example: 2025-08-11T13:45:00Z
+          description: "When the transaction occurred"
+        fromSourceId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Source account/person money is coming FROM. Required for DEBIT and SELF_TRANSFER, must be null for CREDIT"
+        toSourceId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Destination account/person money is going TO. Required for CREDIT and SELF_TRANSFER, must be null for DEBIT"
+        transactionType:
+          $ref: '#/components/schemas/TransactionType'
+          description: "Transaction type: DEBIT (expense), CREDIT (income), or SELF_TRANSFER (between own accounts)"
+        transactionCategoryId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Category ID - optional for transfers (SELF_TRANSFER), required for income/expense transactions."
+        # Refund fields
+        isRefund:
+          type: boolean
+          default: false
+          description: "Set to true if this is a refund of a previous transaction"
+        relatedTransactionId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "ID of the original transaction (required if isRefund is true)"
+        # Recurring fields
+        frequency:
+          $ref: '#/components/schemas/Frequency'
+          nullable: true
+          description: "How often this transaction should repeat (optional)"
+        isRecurringActive:
+          type: boolean
+          default: false
+          description: "Whether this transaction should auto-generate recurring instances"
+        # Multi-currency fields (flexible for future implementation)
+        originalAmount:
+          type: number
+          format: double
+          nullable: true
+          description: "FUTURE FEATURE: Original amount in foreign currency (optional for now)"
+        originalCurrency:
+          type: string
+          nullable: true
+          description: "FUTURE FEATURE: 3-letter currency code (e.g., 'USD', 'EUR') - optional for now"
+        currentCurrency:
+          type: string
+          nullable: true
+          description: "FUTURE FEATURE: Currency of the transactionAmount - optional for now"
+        currencyExchangeRate:
+          type: number
+          format: double
+          nullable: true
+          description: "Exchange rate used for currency conversion (e.g., 82.55 for USD to INR)"
+        tagIds:
+          type: array
+          items: { type: integer, format: int64 }
+          description: Optional list of existing tag IDs to associate with the new transaction. Tags must exist and belong to the user.
+        notes:
+          type: string
+          nullable: true
+          description: Optional free-text note
+        # Location fields (optional, immutable after creation)
+        locationLatitude:
+          type: number
+          format: double
+          nullable: true
+          description: "GPS latitude coordinate (e.g., 40.7128 for New York)"
+        locationLongitude:
+          type: number
+          format: double
+          nullable: true
+          description: "GPS longitude coordinate (e.g., -74.0060 for New York)"
+        transactionCity:
+          type: string
+          nullable: true
+          description: "City name where transaction occurred (e.g., 'New York', 'London')"
+
+    TransactionUpdateRequest:
+      type: object
+      description: Send only fields you want to change.
+      properties:
+        title:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: "Transaction title"
+        transactionAmount:
+          type: number
+          format: double
+          minimum: 0.01
+          description: "Amount in the current currency"
+        transactionTime:
+          type: string
+          format: date-time
+          description: "When the transaction occurred"
+        fromSourceId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Source account/person money is coming FROM. Required for DEBIT and SELF_TRANSFER, must be null for CREDIT"
+        toSourceId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Destination account/person money is going TO. Required for CREDIT and SELF_TRANSFER, must be null for DEBIT"
+        transactionCategoryId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Category ID - can be null for account transfers"
+        transactionType:
+          $ref: '#/components/schemas/TransactionType'
+          description: "Transaction type: DEBIT (expense), CREDIT (income), or SELF_TRANSFER (between own accounts)"
+        # Refund fields
+        isRefund:
+          type: boolean
+          description: "Whether this is a refund transaction"
+        relatedTransactionId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "ID of the original transaction (for refunds)"
+        # Recurring fields  
+        frequency:
+          $ref: '#/components/schemas/Frequency'
+          nullable: true
+          description: "How often this transaction repeats"
+        isRecurringActive:
+          type: boolean
+          description: "Whether recurring is active"
+        # Multi-currency fields (flexible for future implementation)
+        originalAmount:
+          type: number
+          format: double
+          nullable: true
+          description: "FUTURE FEATURE: Original amount in foreign currency (optional)"
+        originalCurrency:
+          type: string
+          nullable: true
+          description: "FUTURE FEATURE: 3-letter currency code (optional)"
+        currentCurrency:
+          type: string
+          nullable: true
+          description: "FUTURE FEATURE: Currency of the transactionAmount (optional)"
+        currencyExchangeRate:
+          type: number
+          format: double
+          nullable: true
+          description: "Exchange rate used for currency conversion (e.g., 82.55 for USD to INR)"
+        tagIds:
+          type: array
+          items: { type: integer, format: int64 }
+          description: Optional list of tag IDs to associate with the transaction. If provided, replaces all existing tags. If tag mapping already exists, it's kept. If new, it's added. If removed from list, it's soft-deleted.
+        isDeleted: { type: boolean }
+        notes:
+          type: string
+          nullable: true
+          description: Optional free-text note
+        aiRating:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 5
+          nullable: true
+          description: User rating (0-5) allowed only for AI-generated transactions
+
+    TransactionResponse:
+      type: object
+      required: [ id, userId, transactionAmount, transactionTime, fromSourceId, transactionType, createdAt, updatedAt, isDeleted ]
+      properties:
+        id: { type: integer, format: int64, example: 123 }
+        userId: { type: integer, format: int64, example: 101 }
+        title: { type: string, nullable: true, example: "Grocery bill" }
+        # Transaction type - source of truth
+        transactionType:
+          $ref: '#/components/schemas/TransactionType'
+        transactionAmount: { type: number, format: double, example: 499.99 }
+        # Source fields (updated structure)
+        fromSourceId: { type: integer, format: int64, nullable: true, example: 3 }
+        fromSourceLabel: { type: string, nullable: true, example: "HDFC Credit Card" }
+        fromSourceType:
+          allOf: [ { $ref: '#/components/schemas/SourceType' } ]
+          nullable: true
+        toSourceId: { type: integer, format: int64, nullable: true, example: 5 }
+        toSourceLabel: { type: string, nullable: true, example: "SBI Savings Account" }
+        toSourceType:
+          allOf: [ { $ref: '#/components/schemas/SourceType' } ]
+          nullable: true
+        # Category fields
+        transactionCategoryId: { type: integer, format: int64, nullable: true, example: 5 }
+        transactionCategoryLabel: { type: string, nullable: true, example: "Food & Dining" }
+        transactionCategoryType: { $ref: '#/components/schemas/CategoryType', nullable: true, example: "EXPENSE" }
+        transactionCategoryIconUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: "Public URL of the category icon"
+        # Refund fields
+        isRefund: { type: boolean, example: false, description: "Whether this is a refund transaction" }
+        relatedTransactionId: { type: integer, format: int64, nullable: true, description: "ID of original transaction (for refunds)" }
+        # Recurring fields
+        frequency:
+          $ref: '#/components/schemas/Frequency'
+          nullable: true
+          description: "How often this transaction repeats"
+        isRecurringActive: { type: boolean, example: false, description: "Whether recurring is active" }
+        # Multi-currency fields (flexible for future implementation)
+        originalAmount: { type: number, format: double, nullable: true, description: "FUTURE FEATURE: Original amount in foreign currency (optional)" }
+        originalCurrency: { type: string, nullable: true, example: "USD", description: "FUTURE FEATURE: Original currency code (optional)" }
+        currentCurrency: { type: string, nullable: true, example: "INR", description: "FUTURE FEATURE: Currency of transactionAmount (optional)" }
+        currencyExchangeRate: { type: number, format: double, nullable: true, example: 82.55, description: "Exchange rate used for currency conversion (e.g., 82.55 for USD to INR)" }
+        # Tags
+        tags:
+          type: array
+          description: List of tags associated with this transaction
+          items: { $ref: '#/components/schemas/TransactionTagSummary' }
+        # Notes and AI fields
+        notes: { type: string, nullable: true, example: "Monthly grocery shopping" }
+        aiPrompt: { type: string, nullable: true, example: "I paid for my ice cream today" }
+        createdBy:
+          $ref: '#/components/schemas/CreatedUpdatedBy'
+        updatedBy:
+          $ref: '#/components/schemas/CreatedUpdatedBy'
+        isAiGenerated:
+          type: boolean
+          example: true
+          default: false
+          description: Derived true when createdBy = AUDIO_AI; kept for backward compatibility
+        aiRating:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 5
+          nullable: true
+          description: User rating (0-5) allowed only for AI-generated transactions
+        # Location fields (immutable after creation)
+        locationLatitude:
+          type: number
+          format: double
+          nullable: true
+          description: "GPS latitude coordinate (e.g., 40.7128 for New York)"
+        locationLongitude:
+          type: number
+          format: double
+          nullable: true
+          description: "GPS longitude coordinate (e.g., -74.0060 for New York)"
+        transactionCity:
+          type: string
+          nullable: true
+          description: "City name where transaction occurred (e.g., 'New York', 'London')"
+        # System fields
+        isDeleted: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+        transactionTime: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        isReviewedByUser: { type: boolean, example: false }
+
+    TransactionTagSummary:
+      type: object
+      required: [ tagId, tagLabel ]
+      properties:
+        tagId: { type: integer, format: int64, example: 1 }
+        tagLabel: { type: string, example: "groceries" }
+
+    PaginationInfo:
+      type: object
+      description: Pagination metadata
+      required: [ page, size, totalElements, totalPages ]
+      properties:
+        page:
+          type: integer
+          description: Current page number (1-based)
+          example: 1
+        pageSize:
+          type: integer
+          description: Page size
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          description: Total number of elements
+          example: 150
+        totalPages:
+          type: integer
+          description: Total number of pages
+          example: 8
+        hasNext:
+          type: boolean
+          description: Whether there is a next page
+          example: true
+        hasPrevious:
+          type: boolean
+          description: Whether there is a previous page
+          example: false
+
+    TransactionListResponse:
+      type: object
+      description: Paginated list of transactions
+      required: [ content, pagination ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionResponse' }
+          description: List of transactions
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+
+    TransactionCategoryCreateRequest:
+      type: object
+      required: [ uniqueName ]
+      properties:
+        uniqueName:
+          type: string
+          maxLength: 100
+          example: "Food & Dining"
+        description:
+          type: string
+          nullable: true
+          example: "Expenses related to food and dining out"
+        categoryType:
+          $ref: '#/components/schemas/CategoryType'
+        iconCatalogId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Reference to icon in icon_catalog"
+        parentCategoryId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        isArchived:
+          type: boolean
+          description: Whether this category is archived
+          default: false
+
+    TransactionCategoryUpdateRequest:
+      type: object
+      description: Send only fields you want to change.
+      properties:
+        uniqueName:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          nullable: true
+        categoryType:
+          $ref: '#/components/schemas/CategoryType'
+        iconCatalogId:
+          type: integer
+          format: int64
+          nullable: true
+          description: "Reference to icon in icon_catalog"
+        parentCategoryId:
+          type: integer
+          format: int64
+          nullable: true
+        isDeleted:
+          type: boolean
+        isArchived:
+          type: boolean
+
+    TransactionCategoryResponse:
+      type: object
+      required: [ id, userId, uniqueName, categoryType, isDeleted, createdAt, updatedAt ]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        userId: { type: integer, format: int64, example: 101 }
+        uniqueName: { type: string, example: "Food & Dining" }
+        description: { type: string, nullable: true, example: "Expenses related to food and dining out" }
+        categoryType: { $ref: '#/components/schemas/CategoryType'}
+        transactionType: { $ref: '#/components/schemas/TransactionType' }
+        parentCategoryId: { type: integer, format: int64, nullable: true, example: 1 }
+        iconUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: "Public URL of the category icon"
+        hierarchyPathIds:
+          type: array
+          items: { type: integer, format: int64 }
+          nullable: true
+          description: "Parent chain from root to this category using IDs"
+          example: [42, 21, 11]
+        hierarchyLevel:
+          type: integer
+          format: int32
+          description: "Depth in the hierarchy. 1 = root (no parent)"
+          example: 1
+        isChildAllowed:
+          type: boolean
+          description: "Whether this category can accept a child (max depth is 3)"
+          example: true
+        totalTransactionCount: { type: integer, format: int64, example: 23, description: "Number of transactions associated with this category" }
+        isDeleted: { type: boolean, example: false }
+        isArchived: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        canEditParent:
+          type: boolean
+          description: Whether the parent can be edited (only for root categories without children)
+          example: false
+        canEditCategoryType:
+          type: boolean
+          description: Whether the category type can be edited (only for root categories without children)
+          example: false
+
+    TransactionCategoryListResponse:
+      type: object
+      description: Paginated list of transaction categories
+      required: [ content, pagination ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionCategoryResponse' }
+          description: List of categories
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+
+    TransactionTagCreateRequest:
+      type: object
+      required: [ tag ]
+      properties:
+        tag:
+          type: string
+          maxLength: 50
+          example: "groceries"
+        tagDescription:
+          type: string
+          maxLength: 255
+          nullable: true
+          example: "Expenses related to grocery shopping"
+        isArchived:
+          type: boolean
+          description: Whether this tag is archived
+          default: false
+
+    TransactionTagUpdateRequest:
+      type: object
+      description: Send only fields you want to change.
+      properties:
+        tag:
+          type: string
+          maxLength: 50
+        tagDescription:
+          type: string
+          maxLength: 255
+          nullable: true
+        isDeleted:
+          type: boolean
+        isArchived:
+          type: boolean
+
+    TransactionTagResponse:
+      type: object
+      required: [ id, userId, tag, isDeleted, createdAt, updatedAt ]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        userId: { type: integer, format: int64, example: 101 }
+        tag: { type: string, example: "groceries" }
+        tagDescription: { type: string, nullable: true, example: "Expenses related to grocery shopping" }
+        totalTransactionCount: { type: integer, format: int64, example: 15, description: "Number of transactions associated with this tag" }
+        isDeleted: { type: boolean, example: false }
+        isArchived: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TransactionTagListResponse:
+      type: object
+      description: Paginated list of transaction tags
+      required: [ content, pagination ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionTagResponse' }
+          description: List of tags
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+
+    AddTagsToTransactionRequest:
+      type: object
+      required: [ tagIds ]
+      properties:
+        tagIds:
+          type: array
+          items: { type: integer, format: int64 }
+          description: List of tag IDs to associate with the transaction
+          example: [1, 2, 3]
+
+    RemoveTagsFromTransactionRequest:
+      type: object
+      required: [ tagIds ]
+      properties:
+        tagIds:
+          type: array
+          items: { type: integer, format: int64 }
+          description: List of tag IDs to remove from the transaction
+          example: [1, 2]
+
+    TransactionTagMappingResponse:
+      type: object
+      required: [ id, transactionId, tagId, appliedSource, status, createdAt, updatedAt ]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        transactionId: { type: integer, format: int64, example: 101 }
+        tagId: { type: integer, format: int64, example: 1 }
+        appliedSource:
+          allOf:
+            - $ref: '#/components/schemas/AppliedSource'
+          example: "USER"
+        confidence: { type: number, format: float, nullable: true, example: 0.95 }
+        suggestedOn: { type: string, format: date-time, nullable: true }
+        suggestedBy: { type: string, nullable: true, example: "AI" }
+        status:
+          allOf:
+            - $ref: '#/components/schemas/TagStatus'
+          example: "FINAL"
+        isDeleted: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    TransactionTagMappingListResponse:
+      type: object
+      description: List of transaction-tag mappings
+      required: [ content ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionTagMappingResponse' }
+          description: List of tag mappings
+
+    SourceType:
+      type: string
+      enum: [ CREDIT_CARD, DEBIT_CARD, BANK_ACCOUNT, INVESTMENTS, WALLET, CASH, FAMILY, FRIEND, PERSON, MINE, NOT_MINE]
+      description: Type of transaction source - includes real money storage accounts and relationship types for tracking loans/transfers
+
+    TransactionSourceCreateRequest:
+      type: object
+      required: [ uniqueName, sourceType ]
+      properties:
+        uniqueName:
+          type: string
+          maxLength: 100
+          example: "HDFC Credit Card"
+        description:
+          type: string
+          maxLength: 255
+          nullable: true
+          example: "Primary credit card for online purchases"
+        sourceType:
+          $ref: '#/components/schemas/SourceType'
+        isDefault:
+          type: boolean
+          description: Whether this source is the default for the user
+          default: false
+        isArchived:
+          type: boolean
+          description: Whether this source is archived
+          default: false
+        encryptedNote:
+          type: string
+          nullable: true
+          description: Opaque encrypted note string (AES-GCM base64 or similar)
+
+
+    TransactionSourceUpdateRequest:
+      type: object
+      description: Send only fields you want to change.
+      properties:
+        uniqueName:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 255
+          nullable: true
+        sourceType:
+          $ref: '#/components/schemas/SourceType'
+        isDeleted:
+          type: boolean
+        isDefault:
+          type: boolean
+          description: Set as default source for the user
+        isArchived:
+          type: boolean
+        encryptedNote:
+          type: string
+          nullable: true
+          description: Opaque encrypted note string (AES-GCM base64 or similar)
+
+    TransactionSourceResponse:
+      type: object
+      required: [ id, userId, uniqueName, sourceType, isDeleted, isDeletable, createdAt, updatedAt ]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        userId: { type: integer, format: int64, example: 101 }
+        uniqueName: { type: string, example: "HDFC Credit Card" }
+        description: { type: string, nullable: true, example: "Primary credit card for online purchases" }
+        sourceType: { $ref: '#/components/schemas/SourceType' }
+        isDefault: { type: boolean, example: false, description: 'Whether this is the default source for the user' }
+        isDeleted: { type: boolean, example: false }
+        isArchived: { type: boolean, example: false }
+        isDeletable: { type: boolean, example: true, description: "Whether this source can be deleted (false if it is used in transactions)" }
+        transactionCount: { type: integer, format: int32, example: 25, description: "Number of transactions associated with this source" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        encryptedNote: { type: string, nullable: true, description: Opaque encrypted note string }
+
+    TransactionSourceListResponse:
+      type: object
+      description: Paginated list of transaction sources
+      required: [ content, pagination ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionSourceResponse' }
+          description: List of sources
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+
+    ClearEncryptedNoteResponse:
+      type: object
+      required: [ updatedCount ]
+      properties:
+        updatedCount:
+          type: integer
+          format: int32
+          description: Number of rows updated
+
+    UserLookupDataResponse:
+      type: object
+      description: Aggregated user data for quick bootstrapping of client apps
+      required: [ transactionSources, transactionCategories, transactionTags ]
+      properties:
+        transactionSources:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionSourceResponse' }
+        transactionCategories:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionCategoryResponse' }
+        transactionTags:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionTagResponse' }
+
+    UserDetailsUpdateRequest:
+      type: object
+      description: Send only fields you want to change for the current user
+      properties:
+        emailId:
+          type: string
+          format: email
+          maxLength: 100
+        phoneNumber:
+          type: string
+          maxLength: 20
+        name:
+          type: string
+          maxLength: 100
+        currencyCode:
+          type: string
+          maxLength: 10
+          description: "3-letter currency code (e.g., INR, USD, EUR)"
+        currencySymbol:
+          type: string
+          maxLength: 5
+          description: "Currency symbol character (e.g., ₹, $, €)"
+        isUserBlocked:
+          type: boolean
+        blockReason:
+          type: string
+          maxLength: 255
+          nullable: true
+        blockUntilTime:
+          type: string
+          format: date-time
+          nullable: true
+        aiAudioLanguage:
+          type: string
+          nullable: true
+          description: Preferred language code for AI audio transcription (e.g., en, hi)
+        country:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: "User country name (e.g., India, United States, United Kingdom)"
+
+    ReportsMonthlyResponse:
+      type: object
+      description: Comprehensive monthly financial report with income, expense, savings, investment metrics and detailed analytics
+      required: [ currentMonthIncome, currentMonthExpense, currentMonthInvestment, currentMonthAverageDailyExpense, totalTransactions, averageTransaction, timezone ]
+      properties:
+        currentMonthIncome: { type: number, format: double, example: 50000, description: Total income for the current month }
+        currentMonthExpense: { type: number, format: double, example: 35000, description: Total expenses for the current month }
+        currentMonthInvestment: { type: number, format: double, example: 10000, description: Total amount invested in the current month }
+        currentMonthAverageDailyExpense: { type: number, format: double, example: 1167, description: Average daily expense for the current month }
+        totalTransactions: { type: integer, format: int32, example: 45, description: Total number of transactions in the current month }
+        averageTransaction: { type: number, format: double, example: 1888.89, description: Average transaction amount for the current month }
+        timezone: { type: string, example: "UTC", description: Timezone used for calculations (always UTC)" }
+
+
+
+    ReportsCategoryBreakdown:
+      type: object
+      required: [ categoryId, categoryName, categoryType, amount, transactionCount, children ]
+      properties:
+        categoryId: { type: integer, format: int64, example: 1, description: Category ID }
+        categoryName: { type: string, example: "Food & Dining", description: Category name }
+        categoryType: { $ref: '#/components/schemas/CategoryType' }
+        amount: { type: number, format: double, example: 5000, description: Direct amount for this category (excludes children) }
+        parentTotal:
+          type: number
+          format: double
+          example: 15000
+          description: Total amount including this category and all its descendants
+        transactionCount: { type: integer, format: int32, example: 25, description: Number of transactions in this category }
+        children:
+          type: array
+          description: Child categories (if any)
+          items: { $ref: '#/components/schemas/ReportsCategoryBreakdown' }
+        parentTotalCount:
+          type: integer
+          format: int32
+          example: 40
+          description: Number of transactions including this category and all its descendants
+
+    ReportsCategoryTypeGroup:
+      type: object
+      description: Aggregated breakdown for a single category type with its category tree
+      required: [ categoryType, transactionAmount, transactionCount, categories ]
+      properties:
+        categoryType: { $ref: '#/components/schemas/CategoryType' }
+        transactionAmount: { type: number, format: double, example: 55605349, description: Aggregated total amount for this category type across the tree }
+        transactionCount: { type: integer, format: int32, example: 614, description: Aggregated total transactions for this category type across the tree }
+        categories:
+          type: array
+          description: Root categories of this type with hierarchical children
+          items: { $ref: '#/components/schemas/ReportsCategoryBreakdown' }
+
+    ReportsTagBreakdown:
+      type: object
+      required: [ tagId, tagLabel, amount, transactionCount ]
+      properties:
+        tagId: { type: integer, format: int64, example: 1, description: Tag ID }
+        tagLabel: { type: string, example: "groceries", description: Tag label }
+        amount: { type: number, format: double, example: 8000, description: Total amount for this tag }
+        transactionCount: { type: integer, format: int32, example: 15, description: Number of transactions with this tag }
+
+    ReportsTagCategoryStats:
+      type: object
+      required: [ categoryType, amount, transactionCount ]
+      properties:
+        categoryType: { $ref: '#/components/schemas/CategoryType' }
+        amount: { type: number, format: double, example: 3500 }
+        transactionCount: { type: integer, format: int32, example: 63 }
+
+    ReportsTagCategoryBreakdown:
+      type: object
+      required: [ tagId, tagLabel, totalTransactionAmount, totalTransactionCount, stats ]
+      properties:
+        tagId: { type: integer, format: int64, example: 1, description: Tag ID }
+        tagLabel: { type: string, example: "groceries", description: Tag label }
+        totalTransactionAmount:
+          type: number
+          format: double
+          example: 8000
+          description: Total amount across all category types for this tag
+        totalTransactionCount:
+          type: integer
+          format: int32
+          example: 15
+          description: Total transactions across all category types for this tag
+        stats:
+          type: array
+          description: Per-categoryType aggregates for this tag
+          items: { $ref: '#/components/schemas/ReportsTagCategoryStats' }
+
+    ReportsFinancialYearResponse:
+      type: object
+      description: Comprehensive financial year report with yearly totals and monthly averages
+      required: [ totalYearlyIncome, totalYearlyExpenses, totalYearlyInvestment, totalYearlySelfTransfer, netYearlySavings, averageMonthlyIncome, averageMonthlyExpense, averageMonthlyInvestment, averageMonthlySelfTransfer, averageSavingPerMonth, timezone, availableYears ]
+      properties:
+        totalYearlyIncome: { type: number, format: double, example: 600000, description: Total income for the financial year }
+        totalYearlyExpenses: { type: number, format: double, example: 420000, description: Total expenses for the financial year }
+        totalYearlyInvestment: { type: number, format: double, example: 120000, description: Total investment for the financial year }
+        totalYearlySelfTransfer: { type: number, format: double, example: 60000, description: Total self transfers for the financial year }
+        netYearlySavings: { type: number, format: double, example: 180000, description: Net savings for the financial year (income - expenses) }
+        averageMonthlyIncome: { type: number, format: double, example: 50000, description: Average monthly income }
+        averageMonthlyExpense: { type: number, format: double, example: 35000, description: Average monthly expense }
+        averageMonthlyInvestment: { type: number, format: double, example: 10000, description: Average monthly investment }
+        averageMonthlySelfTransfer: { type: number, format: double, example: 5000, description: Average monthly self transfer }
+        averageSavingPerMonth: { type: number, format: double, example: 15000, description: Average monthly savings }
+        timezone: { type: string, example: "UTC", description: Timezone used for calculations (always UTC)" }
+        availableYears: 
+          type: array
+          description: List of available financial years with transaction counts
+          items:
+            $ref: '#/components/schemas/AvailableFinancialYear'
+
+    AvailableFinancialYear:
+      type: object
+      description: Represents an available financial year with its details
+      required: [ year, transactionCount, isCurrent ]
+      properties:
+        year: { type: string, example: "2024-2025", description: Financial year in YYYY-YYYY format }
+        transactionCount: { type: integer, format: int32, example: 320, description: Number of transactions in this financial year }
+        isCurrent: { type: boolean, example: true, description: Whether this is the current financial year }
+
+    QuoteResponse:
+      type: object
+      required: [ id, quote, createdAt ]
+      properties:
+        id: { type: integer, format: int64, example: 1, description: Quote ID }
+        quote: { type: string, example: "The best investment you can make is in yourself.", description: The quote text }
+        createdAt: { type: string, format: date-time, example: "2024-01-01T00:00:00Z", description: When the quote was created }
+
+    AiTransactionsIntakeRequest:
+      type: object
+      properties:
+        text: { type: string }
+        audioFile:
+          type: string
+          format: binary
+          nullable: true
+          description: Optional audio file to transcribe; if provided, server may ignore text
+        audioLanguage:
+          type: string
+          nullable: true
+          description: Optional language code for audio transcription (e.g., en, hi). Defaults to 'en'.
+
+    AiTransactionsIntakeResponse:
+      type: object
+      required: [ latencyMs ]
+      properties:
+        latencyMs: { type: integer, format: int32 }
+        totalToken: { type: integer, format: int32, nullable: true }
+        transactionId: { type: integer, format: int64, nullable: true }
+
+    AiRephraseRequest:
+      type: object
+      required: [ text ]
+      properties:
+        text: { type: string }
+
+    AiRephraseResponse:
+      type: object
+      required: [ text ]
+      properties:
+        text: { type: string }
+
+
+    AiLanguageItem:
+      type: object
+      required: [ code, fullName ]
+      properties:
+        code:
+          type: string
+          description: ISO-639-1 language code
+          example: "en"
+          pattern: "^[a-z]{2}$"
+        fullName:
+          type: string
+          description: Language full English name
+          example: "English"
+        nativeName:
+          type: string
+          nullable: true
+          description: Native language name if available
+
+    AiLanguageListResponse:
+      type: object
+      required: [ content ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/AiLanguageItem' }
+
+
+    AiIntakeStatus:
+      type: string
+      description: Status of AI intake event
+      enum: [ PENDING, COMPLETED ]
+
+    TokenAction:
+      type: string
+      enum: [ AI_ADD_TRANSACTION, AI_AUDIO_TO_TEXT, AI_REPHRASE, AI_TEXT_TO_AUDIO, AI_VERIFY_TRANSACTION, MONTHLY_BONUS, WELCOME_BONUS, REFERRAL_BONUS, RECHARGE ]
+
+    TokenHistoryItem:
+      type: object
+      required: [ id, userId, tokens, action, transactionType, createdAt ]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        tokens: { type: integer, format: int64 }
+        action: { $ref: '#/components/schemas/TokenAction' }
+        transactionType: { type: string, enum: [ CREDIT, DEBIT ] }
+        createdAt: { type: string, format: date-time }
+
+    TokenHistoryListResponse:
+      type: object
+      required: [ content, pagination ]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/TokenHistoryItem' }
+        pagination: { $ref: '#/components/schemas/PaginationInfo' }
+
+    TokenSummaryResponse:
+      type: object
+      required: [ availableTokens, averageTokensPerAiAddTxnLast30, estimatedTransactionsPossible ]
+      properties:
+        availableTokens: { type: integer, format: int64 }
+        averageTokensPerAiAddTxnLast30: { type: integer, format: int64 }
+        estimatedTransactionsPossible: { type: integer, format: int64 }
+        estimatedDaysRemaining:
+          type: integer
+          format: int32
+          nullable: true
+
+    SourceBreakdownResponse:
+      type: object
+      required: [ period, sourceTypes ]
+      properties:
+        period:
+          type: object
+          required: [ from, to ]
+          properties:
+            from: { type: string, format: date-time, example: "2024-01-01T00:00:00Z" }
+            to: { type: string, format: date-time, example: "2024-01-31T23:59:59Z" }
+        sourceTypes:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SourceTypeBreakdown'
+
+    SourceTypeBreakdown:
+      type: object
+      required: [ income, incomeCount, expense, expenseCount, selfTransferIn, selfTransferInCount, selfTransferOut, selfTransferOutCount, net, totalTransactionCount, sources ]
+      properties:
+        income: { type: number, format: double, example: 10000.00, description: "CREDIT transactions only" }
+        incomeCount: { type: integer, format: int32, example: 20, description: "Count of CREDIT transactions" }
+        expense: { type: number, format: double, example: 8000.00, description: "DEBIT transactions only" }
+        expenseCount: { type: integer, format: int32, example: 24, description: "Count of DEBIT transactions" }
+        selfTransferIn: { type: number, format: double, example: 4000.00, description: "Money received via SELF_TRANSFER" }
+        selfTransferInCount: { type: integer, format: int32, example: 4, description: "Count of incoming SELF_TRANSFER" }
+        selfTransferOut: { type: number, format: double, example: 3000.00, description: "Money sent via SELF_TRANSFER" }
+        selfTransferOutCount: { type: integer, format: int32, example: 2, description: "Count of outgoing SELF_TRANSFER" }
+        net: { type: number, format: double, example: 3000.00, description: "income + selfTransferIn - expense - selfTransferOut" }
+        totalTransactionCount: { type: integer, format: int32, example: 50, description: "Sum of all transaction counts" }
+        sources:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SourceBreakdown'
+
+    SourceBreakdown:
+      type: object
+      required: [ income, incomeCount, expense, expenseCount, selfTransferIn, selfTransferInCount, selfTransferOut, selfTransferOutCount, net, totalTransactionCount ]
+      properties:
+        income: { type: number, format: double, example: 5000.00, description: "CREDIT transactions only" }
+        incomeCount: { type: integer, format: int32, example: 10, description: "Count of CREDIT transactions" }
+        expense: { type: number, format: double, example: 3000.00, description: "DEBIT transactions only" }
+        expenseCount: { type: integer, format: int32, example: 12, description: "Count of DEBIT transactions" }
+        selfTransferIn: { type: number, format: double, example: 2000.00, description: "Money received via SELF_TRANSFER" }
+        selfTransferInCount: { type: integer, format: int32, example: 2, description: "Count of incoming SELF_TRANSFER" }
+        selfTransferOut: { type: number, format: double, example: 1500.00, description: "Money sent via SELF_TRANSFER" }
+        selfTransferOutCount: { type: integer, format: int32, example: 1, description: "Count of outgoing SELF_TRANSFER" }
+        net: { type: number, format: double, example: 2500.00, description: "income + selfTransferIn - expense - selfTransferOut" }
+        totalTransactionCount: { type: integer, format: int32, example: 25, description: "Sum of all transaction counts" }
+
+    RateLimitStatusResponse:
+      type: object
+      required: [ userId, minuteUsage, minuteLimit, minuteRemaining, minuteResetTime, minuteResetInSeconds, hourUsage, hourLimit, hourRemaining, hourResetTime, hourResetInSeconds, lastMinuteReset, lastHourReset, currentTime, detailedStatus ]
+      properties:
+        userId: { type: integer, format: int64, example: 1, description: "User ID" }
+        minuteUsage: { type: integer, format: int32, example: 25, description: "Current minute usage count" }
+        minuteLimit: { type: integer, format: int32, example: 40, description: "Minute rate limit" }
+        minuteRemaining: { type: integer, format: int32, example: 15, description: "Remaining requests in current minute" }
+        minuteResetTime: { type: integer, format: int64, example: 1696248000000, description: "Timestamp when minute counter resets (milliseconds since epoch)" }
+        minuteResetInSeconds: { type: integer, format: int64, example: 35, description: "Seconds until minute counter resets" }
+        hourUsage: { type: integer, format: int32, example: 150, description: "Current hour usage count" }
+        hourLimit: { type: integer, format: int32, example: 800, description: "Hour rate limit" }
+        hourRemaining: { type: integer, format: int32, example: 650, description: "Remaining requests in current hour" }
+        hourResetTime: { type: integer, format: int64, example: 1696251600000, description: "Timestamp when hour counter resets (milliseconds since epoch)" }
+        hourResetInSeconds: { type: integer, format: int64, example: 3535, description: "Seconds until hour counter resets" }
+        lastMinuteReset: { type: integer, format: int64, example: 1696247940000, description: "Timestamp of last minute reset (milliseconds since epoch)" }
+        lastHourReset: { type: integer, format: int64, example: 1696248000000, description: "Timestamp of last hour reset (milliseconds since epoch)" }
+        currentTime: { type: integer, format: int64, example: 1696247965000, description: "Current server timestamp (milliseconds since epoch)" }
+        detailedStatus: { type: string, example: "User 1: Minute: 25/40 (resets in 35s), Hour: 150/800 (resets in 58m), LastMinuteReset: 1696247940000, LastHourReset: 1696248000000, Now: 1696247965000", description: "Detailed status string" }
+
+    AllRateLimitStatusResponse:
+      type: object
+      required: [ totalActiveUsers, users, timestamp ]
+      properties:
+        totalActiveUsers: { type: integer, format: int32, example: 5, description: "Total number of active users being tracked" }
+        timestamp: { type: integer, format: int64, example: 1696247965000, description: "Response timestamp (milliseconds since epoch)" }
+        users:
+          type: array
+          description: "Rate limit status for each active user"
+          items:
+            type: object
+            required: [ userId, minuteUsage, minuteLimit, minuteRemaining, hourUsage, hourLimit, hourRemaining ]
+            properties:
+              userId: { type: integer, format: int64, example: 1, description: "User ID" }
+              minuteUsage: { type: integer, format: int32, example: 25, description: "Current minute usage count" }
+              minuteLimit: { type: integer, format: int32, example: 40, description: "Minute rate limit" }
+              minuteRemaining: { type: integer, format: int32, example: 15, description: "Remaining requests in current minute" }
+              hourUsage: { type: integer, format: int32, example: 150, description: "Current hour usage count" }
+              hourLimit: { type: integer, format: int32, example: 800, description: "Hour rate limit" }
+              hourRemaining: { type: integer, format: int32, example: 650, description: "Remaining requests in current hour" }
+
+    RateLimitClearResponse:
+      type: object
+      required: [ userId, cleared, message, timestamp ]
+      properties:
+        userId: { type: integer, format: int64, example: 1, description: "User ID" }
+        cleared: { type: boolean, example: true, description: "Whether rate limit data was actually cleared (false if no data existed)" }
+        message: { type: string, example: "Rate limit data cleared", description: "Status message" }
+        timestamp: { type: integer, format: int64, example: 1696247965000, description: "Response timestamp (milliseconds since epoch)" }
+
+    ReportResponse:
+      type: object
+      required: [ message, timestamp ]
+      properties:
+        message: { type: string, example: "Rate limit status report generated successfully", description: "Status message" }
+        timestamp: { type: string, example: "1696247965000", description: "Response timestamp as string" }
+
+    SubscriptionValidateRequest:
+      type: object
+      required: []
+      properties:
+        purchaseToken:
+          type: string
+          nullable: true
+          description: Purchase token from Google Play (null to reset to FREE)
+          example: "purchase_token_12345"
+        purchasedOn:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the purchase was made (required if purchaseToken provided)
+          example: "2024-01-15T10:30:00Z"
+        productId:
+          type: string
+          nullable: true
+          description: Product ID (MONTHLY or YEARLY, required if purchaseToken provided)
+          example: "MONTHLY"
+        orderId:
+          type: string
+          nullable: true
+          description: Order ID from Google Play (required if purchaseToken provided)
+          example: "order_12345"
+
+    SubscriptionValidationResponse:
+      type: object
+      required: [ valid ]
+      properties:
+        valid:
+          type: boolean
+          description: Whether subscription is valid
+          example: true
+        expiresOn:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the subscription expires (null for FREE users)
+          example: "2024-02-15T10:30:00Z"
+
+    CurrencyCodeItem:
+      type: object
+      required: [ country, currency, code, number ]
+      properties:
+        country:
+          type: string
+          description: Country name
+          example: "UNITED STATES OF AMERICA (THE)"
+        currency:
+          type: string
+          description: Currency name
+          example: "US Dollar"
+        code:
+          type: string
+          description: 3-letter currency code (ISO 4217)
+          example: "USD"
+        number:
+          type: string
+          description: Numeric currency code
+          example: "840"
+        symbol:
+          type: string
+          nullable: true
+          description: Currency symbol (for future use)
+          example: "$"
+
+    CurrencyListResponse:
+      type: object
+      required: [ data, count ]
+      properties:
+        data:
+          type: array
+          description: List of currency codes
+          items:
+            $ref: '#/components/schemas/CurrencyCodeItem'
+        count:
+          type: integer
+          description: Total number of currency codes
+          example: 279
+
+    ImportResponse:
+      type: object
+      required: [ importedCount ]
+      properties:
+        importedCount:
+          type: integer
+          description: Number of transactions imported
+          example: 150
+
+    ImportValidationErrorResponse:
+      type: object
+      required: [ errors ]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              rowNumber:
+                type: integer
+                description: Excel row number with error
+                example: 5
+              field:
+                type: string
+                description: Field name with error
+                example: "transaction_time"
+              message:
+                type: string
+                description: Error message
+                example: "Invalid date format. Expected: yyyy/MM/dd HH:mm:ss"
+
+    IconCatalogItem:
+      type: object
+      required: [ id, s3Key ]
+      properties:
+        id: { type: integer, format: int64 }
+        s3Key: { type: string }
+        publicUrl: { type: string, format: uri, nullable: true }
+        groupName: { type: string, nullable: true }
+        keywords:
+          type: array
+          items: { type: string }
+        displayName: { type: string, nullable: true }
+        isActive: { type: boolean, default: true }
+
+
+
+
