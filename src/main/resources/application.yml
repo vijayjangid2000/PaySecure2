@@ -1,0 +1,39 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/postgres?currentSchema=pay_secure
+    username: postgres
+    password: postgres
+    hikari:
+      pool-name: "PaySecureLocalPool"
+  profiles:
+    default: local
+  application:
+    name: PaySecure2
+
+  data:
+    redis: {}
+
+  flyway:
+    enabled: true
+    schemas: pay_secure
+
+
+  # UTC timezone configuration
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+  jpa:
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+server:
+  port: 8080
+
+# Assignment scheduler configuration
+assignment:
+  interval:
+    ms: 60000
+  batch:
+    size: 50
